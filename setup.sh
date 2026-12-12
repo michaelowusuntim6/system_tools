@@ -359,7 +359,7 @@ AUDITED_APT_PACKAGES=(
     python3-dbus python3-gi python3-linkify-it python3-markdown-it python3-mdurl
     python3-minimal python3-netplan python3-pip python3-pygments python3-rich
     python3-uc-micro python3-venv python3-yaml python3.14 python3.14-minimal
-    readline-common rsync rsyslog rust-coreutils sed
+    readline-common rsync rsyslog rust-coreutils screen sed
     sensible-utils shared-mime-info sudo sudo-common sudo-rs
     systemd systemd-boot systemd-cryptsetup systemd-hwe-hwdb systemd-resolved
     systemd-sysv sysvinit-utils tar tree tzdata

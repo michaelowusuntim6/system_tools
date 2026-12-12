@@ -188,7 +188,7 @@ ZRAM_ALGO=zstd ZRAM_PERCENT=200 \
 | Manager / area | Count | Notes |
 | --- | --- | --- |
 | Base Android build packages | 82 | Compilers, 32-bit libs, `bison`, `flex`, `ccache`, `adb`, `fastboot`, `git`, … |
-| Audited apt inventory | 266 | Manually-installed packages from the Pop!_OS host, deduplicated against the base set. |
+| Audited apt inventory | 267 | Manually-installed packages from the Pop!_OS host, plus `screen`, deduplicated against the base set. |
 | AOSP / LineageOS guide packages | 42 | Extras from the LineageOS 23.2 / AOSP guide; unavailable names are skipped. |
 | Flatpak apps | 5 | `ai.jan.Jan`, `com.google.Chrome`, `com.visualstudio.code`, `org.gnome.Loupe`, `org.videolan.VLC`. |
 | Snap apps | 0 | The audited host had no `snapd`; runtimes are excluded by design. |
