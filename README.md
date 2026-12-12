@@ -40,7 +40,7 @@ abort a run. Every failure is recorded and the script moves on.
 
 `setup.sh` performs, in order, a series of independent **phases**:
 
-1. Repairs and refreshes `apt`, optionally runs `apt full-upgrade`.
+1. Checks free disk space, repairs and refreshes `apt`, and optionally runs `apt full-upgrade`.
 2. Installs a large set of **Android build dependencies** (compilers, 32-bit libraries,
    `bison`, `flex`, `ccache`, `adb`/`fastboot`, etc.).
 3. Installs / verifies the **GitHub CLI** (`gh`), with a fallback to the upstream repository.
@@ -51,7 +51,8 @@ abort a run. Every failure is recorded and the script moves on.
    creates `~/bin` and `~/android/lineage`, sets a **git identity**, and enables **zram swap**.
 8. Restores the audited application inventory: **Flatpak**, **Snap**, **pipx**, **pip** and
    **npm** packages.
-9. Prints a summary of which sections ran and which packages failed.
+9. Mirrors the entire run to a log file and prints a summary of which sections ran and which
+   packages failed. Downloaded tarballs and launchers are checksum-verified when a hash is known.
 
 The inventory was collected on **2026-12-12** from a Pop!_OS 26.04 host using
 `apt-mark showmanual`, `flatpak list`, `snap list`, `pipx list`, `pip list` and
@@ -71,6 +72,8 @@ were filtered out.
 | **OS aware** | Detects Ubuntu, Pop!_OS, Linux Mint, Debian and `ID_LIKE` derivatives from `/etc/os-release`. |
 | **Fully configurable** | Paths, versions, zram settings, git identity and feature toggles are all environment-overridable. |
 | **Non-interactive friendly** | Uses `DEBIAN_FRONTEND=noninteractive`, conflict-safe dpkg options and retries. |
+| **Integrity checks** | SHA-256 verification for the `make` tarball and optional verification for the `repo` launcher. |
+| **Full run log** | All output is teed to `~/setup_run.log`, not only the failures. |
 | **Self-diagnosing** | Ends with a summary plus `~/migration_failed_packages.log` for anything that was skipped. |
 
 ---
@@ -170,6 +173,10 @@ Every default can be overridden by exporting a variable before running the scrip
 | `ZRAM_ALGO` | `zstd` | zram compression algorithm written to `/etc/default/zramswap`. |
 | `ZRAM_PERCENT` | `200` | zram size as a percentage of RAM. |
 | `ZRAM_PRIORITY` | `100` | zram swap priority. |
+| `RUN_LOG` | `$HOME/setup_run.log` | File receiving the complete output of the run. |
+| `MIN_FREE_MB` | `2048` | Minimum free megabytes on `/`; a lower value produces a warning. |
+| `MAKE_SHA256` | *(pinned for `4.3`)* | Expected SHA-256 of the downloaded `make` tarball. |
+| `REPO_SHA256` | *(empty — optional)* | Expected SHA-256 of the downloaded `repo` launcher. |
 | `NO_COLOR` | *(unset)* | Set to any value to disable colored output. |
 | `SUDO_ASKPASS` | *(unset)* | If set, `sudo -A` is used instead of interactive `sudo`. |
 
@@ -187,8 +194,8 @@ ZRAM_ALGO=zstd ZRAM_PERCENT=200 \
 
 | Manager / area | Count | Notes |
 | --- | --- | --- |
-| Base Android build packages | 82 | Compilers, 32-bit libs, `bison`, `flex`, `ccache`, `adb`, `fastboot`, `git`, … |
-| Audited apt inventory | 267 | Manually-installed packages from the Pop!_OS host, plus `screen`, deduplicated against the base set. |
+| Base Android build packages | 88 | Compilers, 32-bit libs, `bison`, `flex`, `ccache`, `adb`, `fastboot`, `git`, … |
+| Audited apt inventory | 280 | Manually-installed packages from the Pop!_OS host, deduplicated against the base set. |
 | AOSP / LineageOS guide packages | 42 | Extras from the LineageOS 23.2 / AOSP guide; unavailable names are skipped. |
 | Flatpak apps | 5 | `ai.jan.Jan`, `com.google.Chrome`, `com.visualstudio.code`, `org.gnome.Loupe`, `org.videolan.VLC`. |
 | Snap apps | 0 | The audited host had no `snapd`; runtimes are excluded by design. |
@@ -198,6 +205,11 @@ ZRAM_ALGO=zstd ZRAM_PERCENT=200 \
 
 Additional configuration performed:
 
+- Warns when free space on `/` is below `MIN_FREE_MB`, and mirrors all output into `RUN_LOG`.
+- Checks availability of every apt candidate — base, audited and guide lists — silently skipping
+  names that do not exist on the target release.
+- Verifies the `make` tarball against a known SHA-256 (for the default version) and the `repo`
+  launcher when `REPO_SHA256` is supplied; a mismatch skips that download.
 - Adds the Flathub remote and installs the Flatpak apps above.
 - Adds the upstream GitHub CLI apt repository if `gh` is not in the distro repositories.
 - Writes `/etc/udev/rules.d/51-android.rules` and reloads udev.
@@ -259,6 +271,7 @@ git config --global --get user.name
 git config --global --get user.email
 cat /proc/swaps                         # zram devices should be listed
 cat ~/migration_failed_packages.log     # anything that was skipped
+tail -n 50 ~/setup_run.log              # end of the full run log
 ```
 
 If you plan to build LineageOS, your source tree directory is ready at:
@@ -305,6 +318,12 @@ Please read this before running on a machine you care about.
 - **zram defaults are `zstd`, `200%` of RAM and priority `100`** — the same values are used by
   the code and shown in `--help`. Override `ZRAM_ALGO`, `ZRAM_PERCENT` and `ZRAM_PRIORITY` if you
   need different settings.
+- **Remote-access tools are enabled** for build hosts; restrict SSH access with keys and a
+  firewall before exposing the machine to a network.
+- **Java 17 stays the default** even when other JDKs are present. Use `JAVA_HOME_PATH` if your
+  target branch needs a different JDK.
+- **Checksum verification is advisory**: a missing hash produces a warning, and a mismatch skips
+  that download. Set `MAKE_SHA256` / `REPO_SHA256` to enforce it for other versions or URLs.
 - **A successful exit code does not mean everything installed.** Always check the failure log.
 
 ---

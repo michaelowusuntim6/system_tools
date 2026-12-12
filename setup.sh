@@ -38,6 +38,13 @@ GIT_NAME="${GIT_NAME:-Your Name}"
 ZRAM_ALGO="${ZRAM_ALGO:-zstd}"
 ZRAM_PERCENT="${ZRAM_PERCENT:-200}"
 ZRAM_PRIORITY="${ZRAM_PRIORITY:-100}"
+# Robustness settings (all overridable; empty checksum means "verify if known")
+RUN_LOG="${RUN_LOG:-${HOME:-/tmp}/setup_run.log}"
+MIN_FREE_MB="${MIN_FREE_MB:-2048}"
+MAKE_SHA256="${MAKE_SHA256:-}"
+REPO_SHA256="${REPO_SHA256:-}"
+# Known-good SHA-256 for the default make-4.3.tar.gz from ftp.gnu.org.
+KNOWN_MAKE_4_3_SHA256='e05fdde47c5f7ca45cb697e973894ff4f5d79e13b750ed57d7b66d8defc78e19'
 
 DRY_RUN=0
 FORCE=0
@@ -72,6 +79,61 @@ log_failure() {
     local manager=$1 package=$2
     printf '%s: %s\n' "$manager" "$package" >> "$FAILED_LOG"
     warn "$manager: '$package' could not be installed; logged and skipped"
+}
+
+# Verify a downloaded file against an expected SHA-256. A missing sha256sum or
+# a missing expected hash is a warning, never a reason to abort.
+verify_sha256() {
+    local file=$1 expected=$2 label=$3 actual
+    if ! command -v sha256sum >/dev/null 2>&1; then
+        warn "sha256sum is unavailable; cannot verify $label"
+        return 0
+    fi
+    actual=$(sha256sum "$file" 2>/dev/null || true)
+    actual=${actual%% *}
+    if [[ -z $expected ]]; then
+        warn "No expected SHA-256 for $label; skipping verification"
+        return 0
+    fi
+    if [[ $actual != "$expected" ]]; then
+        printf 'checksum: %s\n' "$label" >> "$FAILED_LOG" 2>/dev/null || true
+        warn "$label checksum mismatch (expected $expected, got ${actual:-none}); skipping"
+        return 1
+    fi
+    ok "$label checksum verified"
+    return 0
+}
+
+# Mirror everything this script prints into a full run log (not just failures).
+start_run_log() {
+    local dir
+    dir=$(dirname "$RUN_LOG" 2>/dev/null || true)
+    [[ -n $dir ]] && mkdir -p "$dir" 2>/dev/null || true
+    if ! : > "$RUN_LOG" 2>/dev/null; then
+        warn "Could not open $RUN_LOG for writing; continuing without a full run log"
+        return 0
+    fi
+    exec > >(tee -a "$RUN_LOG") 2>&1
+    ok "Full run log: $RUN_LOG"
+    return 0
+}
+
+# Non-fatal pre-flight check: warn when there is too little room for an upgrade.
+check_disk_space() {
+    local avail min=${MIN_FREE_MB:-2048}
+    local IFS=$' \t\n'
+    if ! command -v df >/dev/null 2>&1; then
+        warn "df is unavailable; skipping the free-space check"
+        return 0
+    fi
+    read -r _ _ _ avail _ <<< "$(df -Pm / 2>/dev/null | tail -n 1)"
+    [[ $avail =~ ^[0-9]+$ ]] || { warn "Could not determine free space on /; continuing"; return 0; }
+    if (( avail < min )); then
+        warn "Only ${avail} MB free on / (minimum recommended: ${min} MB); upgrades may fail"
+    else
+        ok "Free space on /: ${avail} MB (minimum ${min} MB)"
+    fi
+    return 0
 }
 
 cleanup() {
@@ -265,10 +327,10 @@ detect_os() {
 BASE_PACKAGES=(
     software-properties-common apt-utils
     autoconf automake bc bison build-essential ccache clang cmake gawk
-    gcc g++ gcc-multilib g++-multilib libc6-dev libc6-dev-i386
-    lib32stdc++6 libcap-dev libexpat1-dev libgmp-dev libmpc-dev
-    libmpfr-dev libssl-dev libtool libzstd-dev expat patch pkg-config
-    re2c texinfo
+    gcc g++ gcc-multilib g++-multilib gperf libc6-dev libc6-dev-i386
+    lib32stdc++6 libcap-dev libdw-dev libelf-dev libexpat1-dev libgmp-dev libmpc-dev
+    libmpfr-dev libssl-dev libtool libunwind-dev libzstd-dev expat
+    ninja-build p7zip-full patch pkg-config re2c texinfo
     axel lzip lz4 liblz4-dev liblz4-tool lzma liblzma-dev lzop
     unzip zip zlib1g-dev lib32z1-dev
     libncurses-dev libncurses5-dev libncursesw5-dev lib32ncurses-dev
@@ -313,20 +375,20 @@ pkg_installable() {
 # apt: `apt-mark showmanual` (manually installed only), minus Pop!_OS-exclusive
 # packages and minus everything already listed in BASE_PACKAGES above.
 AUDITED_APT_PACKAGES=(
-    adduser android-sdk-libsparse-utils apt base-files base-passwd
-    bash bsdutils ca-certificates chrony console-setup
+    adduser android-sdk-libsparse-utils apt apt-file base-files base-passwd
+    bash bash-completion bsdutils ca-certificates chrony console-setup
     console-setup-linux coreutils coreutils-from-uutils cron cron-daemon-common
     curl dash dbus dbus-bin dbus-daemon
     dbus-session-bus-common dbus-system-bus-common dbus-user-session debconf debconf-i18n
     debianutils deepai-code-desktop dhcpcd-base diffutils distro-info
     distro-info-data dmsetup docker.io dosfstools dpkg
-    dracut e2fsprogs eject ethtool ffmpeg
+    dracut e2fsprogs eject etckeeper ethtool ffmpeg
     findutils flex fontconfig fonts-noto-core gcc-16-base
     gdb gh gir1.2-girepository-3.0 gir1.2-glib-2.0 gnu-coreutils
     google-cloud-cli gpgv grep gzip hostname
     hunspell-en-au hunspell-en-ca hunspell-en-gb hunspell-en-us hunspell-en-za
     hyphen-en-ca hyphen-en-gb hyphen-en-us init init-system-helpers
-    iproute2 iputils-ping iso-codes jq kbd
+    iotop iproute2 iputils-ping iso-codes jq kbd
     keyboard-configuration kmod krb5-locales language-pack-en language-pack-gnome-en
     less lib32z1 libacl1 libapparmor1 libapt-pkg7.0
     libatomic1 libattr1 libaudit-common libaudit1 libblkid1
@@ -349,23 +411,23 @@ AUDITED_APT_PACKAGES=(
     libssl3t64 libstdc++6 libsystemd-shared libsystemd0 libtasn1-6
     libtext-charwidth-perl libtext-iconv-perl libtext-wrapi18n-perl libtirpc-common libtirpc3t64
     libudev1 libunistring5 libuuid1 libxtables12 libxxhash0
-    libyaml-0-2 libzstd1 linux-sysctl-defaults lld lldb
+    libyaml-0-2 libzstd1 linux-sysctl-defaults lld lldb lm-sensors
     locales login login.defs logrotate logsave
     lsb-release make mawk media-types mount
     mythes-en-au mythes-en-us ncurses-base ncurses-bin netbase
     netcat-openbsd netplan-generator netplan.io networkd-dispatcher ntfs-3g
-    openjdk-17-jdk openssl openssl-provider-legacy passwd perl-base
+    openjdk-17-jdk openjdk-21-jdk openssl openssl-provider-legacy openssh-server passwd perl-base
     poppler-data procps python-apt-common python3-apt python3-cffi-backend
     python3-dbus python3-gi python3-linkify-it python3-markdown-it python3-mdurl
     python3-minimal python3-netplan python3-pip python3-pygments python3-rich
     python3-uc-micro python3-venv python3-yaml python3.14 python3.14-minimal
     readline-common rsync rsyslog rust-coreutils screen sed
-    sensible-utils shared-mime-info sudo sudo-common sudo-rs
-    systemd systemd-boot systemd-cryptsetup systemd-hwe-hwdb systemd-resolved
-    systemd-sysv sysvinit-utils tar tree tzdata
+    sensible-utils shared-mime-info sshfs sudo sudo-common sudo-rs
+    sysstat systemd systemd-boot systemd-cryptsetup systemd-hwe-hwdb systemd-resolved
+    systemd-sysv sysvinit-utils tar timeshift tmux tree tzdata
     ubuntu-keyring ubuntu-pro-client ubuntu-pro-client-l10n ucf udev
-    util-linux vim-common vim-tiny wamerican wbritish
-    whiptail winetricks xdg-user-dirs xkb-data xxd
+    util-linux vim vim-common vim-tiny wamerican wbritish
+    wget whiptail winetricks xdg-user-dirs xkb-data xxd
     zlib1g
 )
 
@@ -473,7 +535,11 @@ build_package_list() {
             continue
         fi
         seen[$package]=1
-        APT_PACKAGES+=("$package")
+        if pkg_installable "$package"; then
+            APT_PACKAGES+=("$package")
+        else
+            info "Audited package '$package' is not available on this release; skipping"
+        fi
     done
 
     for package in "${GUIDE_PACKAGES[@]}"; do
@@ -619,6 +685,13 @@ install_make() {
     fi
 
     [[ -s "$tmp/$tarball" ]] || { warn "make tarball is missing; skipping"; return 0; }
+
+    local expected_sha=$MAKE_SHA256
+    if [[ -z $expected_sha && $LATEST_MAKE_VERSION == '4.3' ]]; then
+        expected_sha=$KNOWN_MAKE_4_3_SHA256
+    fi
+    verify_sha256 "$tmp/$tarball" "$expected_sha" "$tarball" || return 0
+
     tar -xzf "$tmp/$tarball" -C "$tmp" 2>/dev/null || { warn "Could not extract make sources"; return 0; }
     (
         cd "$tmp/make-${LATEST_MAKE_VERSION}" \
@@ -653,6 +726,7 @@ install_repo() {
         warn "Could not download repo; skipping"
         return 0
     fi
+    verify_sha256 "$tmp" "$REPO_SHA256" 'repo' || return 0
     if [[ ! -s $tmp ]] || ! grep -q 'repo' "$tmp"; then
         warn "Downloaded repo script looks invalid; skipping"
         return 0
@@ -695,10 +769,8 @@ setup_java() {
 
     if [[ -n $JAVA_HOME_PATH && -d $JAVA_HOME_PATH ]]; then
         jdk_path=$JAVA_HOME_PATH
-    elif command -v javac >/dev/null 2>&1; then
-        jdk_path=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")" 2>/dev/null || true)
-    fi
-    if [[ -z $jdk_path || ! -d $jdk_path ]]; then
+    else
+        # Prefer 17 explicitly: other JDKs may be installed and win the alternatives.
         for candidate in \
             "/usr/lib/jvm/java-17-openjdk-${arch}" \
             /usr/lib/jvm/java-17-openjdk-amd64 \
@@ -708,6 +780,9 @@ setup_java() {
                 break
             fi
         done
+        if [[ -z $jdk_path ]] && command -v javac >/dev/null 2>&1; then
+            jdk_path=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")" 2>/dev/null || true)
+        fi
     fi
 
     if [[ -n $jdk_path && -d $jdk_path ]]; then
@@ -765,6 +840,7 @@ install_repo_user() {
         }
         TEMP_FILES+=("$tmp")
         if retry 3 curl -fsSL -o "$tmp" "$REPO_URL" \
+                && verify_sha256 "$tmp" "$REPO_SHA256" 'repo' \
                 && [[ -s $tmp ]] && grep -q 'repo' "$tmp"; then
             if install -m 0755 "$tmp" "$dest" 2>/dev/null; then
                 ok "Installed repo at $dest"
@@ -1041,6 +1117,10 @@ Environment overrides:
   ZRAM_ALGO             zram compression algorithm (default: zstd)
   ZRAM_PERCENT          zram size as % of RAM (default: 200)
   ZRAM_PRIORITY         zram swap priority (default: 100)
+  RUN_LOG               Full run log path (default: ~/setup_run.log)
+  MIN_FREE_MB           Minimum free MB on / before upgrading (default: 2048)
+  MAKE_SHA256           Expected SHA-256 of the make tarball (pinned for 4.3)
+  REPO_SHA256           Expected SHA-256 of the repo launcher (default: none)
 EOF
 }
 
@@ -1091,11 +1171,15 @@ main() {
         return 0
     fi
 
+    start_run_log
+    check_disk_space
+
     : > "$FAILED_LOG" 2>/dev/null || warn "Could not initialise $FAILED_LOG"
 
     log "Pop!_OS to Ubuntu migration on $DISTRO_NAME $DISTRO_VERSION"
     info "Resumable state: $STATE_DIR"
     info "Failure log: $FAILED_LOG"
+    info "Full run log: $RUN_LOG"
 
     # --- preserved Android build environment base ---
     run_phase apt-repair "Repair and refresh apt" bootstrap_apt
