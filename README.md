@@ -13,8 +13,8 @@ installed on the original machine.
 The script is deliberately *non-fatal*: no missing, renamed, or conflicting package will ever
 abort a run. Every failure is recorded and the script moves on.
 
-> **Note:** the file in this repository is named `setup.sh`. Inside the script its usage banner
-> still refers to it as `pop_to_ubuntu_migrate.sh` — both names describe the same script.
+> The script is [`setup.sh`](setup.sh): its `--help` banner, comments and documented defaults
+> all use the current file name and the values actually used by the code.
 
 ---
 
@@ -302,9 +302,9 @@ Please read this before running on a machine you care about.
   so Pop!_OS-managed files can be replaced. Review the log if a package did not land as expected.
 - **`SNAP_APPS` is intentionally empty** — the audited host had no `snapd`. Adding applications
   there is safe; runtime snaps are explicitly filtered out.
-- **The built-in `--help` text lists stale zram defaults** (`lz4` / `50`), while the code
-  actually defaults to `zstd` / `200`. Set `ZRAM_ALGO`, `ZRAM_PERCENT` and `ZRAM_PRIORITY`
-  explicitly if the exact values matter to you.
+- **zram defaults are `zstd`, `200%` of RAM and priority `100`** — the same values are used by
+  the code and shown in `--help`. Override `ZRAM_ALGO`, `ZRAM_PERCENT` and `ZRAM_PRIORITY` if you
+  need different settings.
 - **A successful exit code does not mean everything installed.** Always check the failure log.
 
 ---

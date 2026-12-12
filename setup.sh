@@ -917,7 +917,7 @@ ensure_pipx() {
             || warn "pipx ensurepath failed; add $HOME/.local/bin to PATH manually"
         export PATH="$HOME/.local/bin:$PATH"
         if [[ -f $HOME/.profile ]] && ! grep -q '\.local/bin' "$HOME/.profile" 2>/dev/null; then
-            printf '\n# Added by pop_to_ubuntu_migrate.sh\nexport PATH="$HOME/.local/bin:$PATH"\n' \
+            printf '\n# Added by setup.sh\nexport PATH="$HOME/.local/bin:$PATH"\n' \
                 >> "$HOME/.profile" 2>/dev/null || true
         fi
     else
@@ -1015,7 +1015,7 @@ print_summary() {
 # ---------------------------------------------------------------------------
 usage() {
     cat <<'EOF'
-Usage: pop_to_ubuntu_migrate.sh [options]
+Usage: setup.sh [options]
 
 Restore the Android build environment and the Pop!_OS package inventory on a
 fresh Ubuntu-based system. Failures never abort the run; they are recorded in
@@ -1038,8 +1038,8 @@ Environment overrides:
   JAVA_HOME_PATH        Override detected JDK home (default: auto-detect)
   BIN_DIR / WORK_DIR    repo install dir / LineageOS work dir
   GIT_EMAIL / GIT_NAME  Defaults used only when git identity is unset
-  ZRAM_ALGO             zram compression algorithm (default: lz4)
-  ZRAM_PERCENT          zram size as % of RAM (default: 50)
+  ZRAM_ALGO             zram compression algorithm (default: zstd)
+  ZRAM_PERCENT          zram size as % of RAM (default: 200)
   ZRAM_PRIORITY         zram swap priority (default: 100)
 EOF
 }
