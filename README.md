@@ -94,17 +94,23 @@ were filtered out.
 ## Quick start — clone and run
 
 ```bash
-# 1. Clone this repository
+# 1. Update system packages
+sudo apt update
+
+# 2. Install git
+sudo apt install git -y
+
+# 3. Clone this repository
 git clone https://github.com/michaelowusuntim6/system_tools.git
 cd system_tools
 
-# 2. Make sure the script is executable (the executable bit is tracked, so this is usually a no-op)
+# 4. Make sure the script is executable (the executable bit is tracked, so this is usually a no-op)
 chmod +x setup.sh
 
 # 3. Preview what would happen — no changes are made
 ./setup.sh --dry-run
 
-# 4. Run the full migration
+# 5. Run the full migration
 ./setup.sh
 ```
 
