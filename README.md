@@ -107,10 +107,10 @@ cd system_tools
 # 4. Make sure the script is executable (the executable bit is tracked, so this is usually a no-op)
 chmod +x setup.sh
 
-# 3. Preview what would happen — no changes are made
+# 5. Preview what would happen — no changes are made
 ./setup.sh --dry-run
 
-# 5. Run the full migration
+# 6. Run the full migration
 ./setup.sh
 ```
 
